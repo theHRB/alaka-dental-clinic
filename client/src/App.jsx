@@ -1,3 +1,5 @@
+import { GoogleLogin } from '@react-oauth/google';
+import { ClinicAPI } from './api';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Activity,
@@ -1073,6 +1075,15 @@ export default function App() {
   }, [db]);
 
   const [currentUserId, setCurrentUserId] = useState(null);
+   const [apiUser, setApiUser] = useState(null);
+
+  useEffect(() => {
+    ClinicAPI.me()
+      .then((data) => {
+        if (data?.user) setApiUser({ ...data.user, active: true });
+      })
+      .catch(() => {});
+  }, []);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -1091,10 +1102,11 @@ export default function App() {
   const [printRxVisitId, setPrintRxVisitId] = useState(null);
   const [printInvoiceId, setPrintInvoiceId] = useState(null);
 
-  const currentUser = useMemo(
-    () => (db.users || []).find((u) => u.id === currentUserId && u.active) || null,
-    [db.users, currentUserId]
+   const currentUser = useMemo(
+    () => apiUser || (db.users || []).find((u) => u.id === currentUserId && u.active) || null,
+    [apiUser, db.users, currentUserId]
   );
+
   const isOwner = currentUser?.role === 'OWNER';
 
   // Enforce strict Owner-only route protection if role switches
@@ -1125,7 +1137,7 @@ export default function App() {
   // AUTH HANDLERS (PHONE OR EMAIL + PASSWORD)
   // ==========================================================================
 
-  const handleLogin = (identifierRaw, passwordRaw) => {
+   {const handleLogin = (identifierRaw, passwordRaw) => {
     const identifier = String(identifierRaw || '').trim();
     const password = String(passwordRaw || '');
     if (!identifier || !password) {
@@ -1190,7 +1202,9 @@ export default function App() {
     return { ok: true };
   };
 
-  const handleLogout = () => {
+   const handleLogout = () => {
+    setApiUser(null);
+    ClinicAPI.logout().catch(() => {});
     if (currentUser) {
       setDb((prev) => ({
         ...prev,
@@ -1201,7 +1215,7 @@ export default function App() {
     setSelectedPatientId(null);
     setActiveTab('dashboard');
   };
-
+  
   // ==========================================================================
   // PATIENT HANDLERS
   // ==========================================================================
@@ -1901,7 +1915,13 @@ export default function App() {
   // ==========================================================================
 
   if (!currentUser) {
-    return <LoginGate settings={db.settings} onLogin={handleLogin} />;
+   return (
+    <LoginGate
+      settings={db.settings}
+      onLogin={handleLogin}
+      onGoogleLogin={handleGoogleLogin}
+    />
+  );
   }
 
   const today = getTodayISO();
@@ -2424,7 +2444,7 @@ export default function App() {
 // LOGIN GATE (PHONE NUMBER OR EMAIL + PASSWORD)
 // ============================================================================
 
-function LoginGate({ settings, onLogin }) {
+ function LoginGate({ settings, onLogin, onGoogleLogin }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -2509,6 +2529,27 @@ function LoginGate({ settings, onLogin }) {
           >
             Sign In to Clinic Desk
           </button>
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-slate-200" />
+            <span className="px-3 text-[10px] font-bold uppercase text-slate-400">or</span>
+            <div className="flex-grow border-t border-slate-200" />
+          </div>
+
+          <div className="flex justify-center">
+            <GoogleLogin
+              onSuccess={async (credResponse) => {
+                setError('');
+                const res = await onGoogleLogin(credResponse.credential);
+                if (!res.ok) setError(res.error);
+              }}
+              onError={() => setError('Google Sign-In popup failed. Please try again.')}
+              theme="outline"
+              size="large"
+              text="signin_with"
+              shape="pill"
+            />
+          </div>
 
           {/* Quick Preview Account Switcher */}
           <div className="pt-3 border-t border-slate-100 space-y-2">
